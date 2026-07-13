@@ -19,7 +19,7 @@ public class GuiAbilitiesTree extends GuiScreen {
         int centerY = this.height / 2;
 
         // Mining Column (Column 1): centerX - 147, width = 86
-        this.buttonList.add(new GuiButton(10, centerX - 147, centerY - 20, 86, 20, getUpgradeBtnText("Fast Miner", Holder.upgradeMiningSpeed, 3)));
+        this.buttonList.add(new GuiButton(10, centerX - 147, centerY - 20, 86, 20, getUpgradeBtnText("Fast Miner", Holder.upgradeMiningSpeed, 20)));
         
         // Fighting Column (Column 2): centerX - 43, width = 86
         
@@ -128,7 +128,7 @@ public class GuiAbilitiesTree extends GuiScreen {
 
         if (id == 10) {
             title = "Fast Miner";
-            desc = "Increases mining speed by 15% per level.";
+            desc = "Increases mining speed by 10% per level.";
             cost = "Cost: 1 Mining Point";
             color = 0x55FF55;
         } else {

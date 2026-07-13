@@ -14,7 +14,7 @@ public class EntityPlayerMixin {
     private void onGetStrVsBlock(Block block, int i, int j, int k, CallbackInfoReturnable<Float> cir) {
         float base = cir.getReturnValue();
         if (Holder.upgradeMiningSpeed > 0) {
-            cir.setReturnValue(base * (1.0f + Holder.upgradeMiningSpeed * 0.15f));
+            cir.setReturnValue(base * (1.0f + Holder.upgradeMiningSpeed * 0.1f));
         }
     }
 }

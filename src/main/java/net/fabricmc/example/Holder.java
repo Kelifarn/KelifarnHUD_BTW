@@ -27,7 +27,7 @@ public class Holder {
     public static int survivalPoints = 0;
 
     // Active Upgrade Perks
-    public static int upgradeMiningSpeed = 0;       // Max 3 (Fast Miner)
+    public static int upgradeMiningSpeed = 0;       // Max 20 (Fast Miner)
 
     // Helper states
     public static int lastHealth = -1;
