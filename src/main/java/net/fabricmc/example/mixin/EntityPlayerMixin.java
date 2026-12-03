@@ -27,7 +27,7 @@ public class EntityPlayerMixin {
         if (Holder.upgradeAttackDamage > 0 && target instanceof EntityLiving) {
             EntityLiving living = (EntityLiving) target;
             // Apply bonus damage directly — each level adds 1 damage (half a heart)
-            living.attackEntityFrom(DamageSource.causePlayerDamage((EntityPlayer)(Object)this), (float) Holder.upgradeAttackDamage);
+            living.attackEntityFrom(DamageSource.causePlayerDamage((EntityPlayer)(Object)this), (float) (Holder.upgradeAttackDamage));
         }
     }
 }

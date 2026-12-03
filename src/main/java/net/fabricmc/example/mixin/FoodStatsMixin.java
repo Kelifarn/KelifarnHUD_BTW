@@ -38,18 +38,24 @@ public class FoodStatsMixin {
         }
     }
 
+    private boolean applyingFoodBonus = false;
+
     /**
-     * Max Hunger: After food is added, allow food level to exceed the vanilla cap of 20.
-     * The vanilla addStats caps at 20. We re-apply extra food up to our new max.
+     * Food Efficiency: Increases food & saturation gained when eating by 10% per level (up to 100% at lvl 10).
      */
-    @Inject(method = "addStats(IF)V", at = @At("RETURN"))
+    @Inject(method = "addStats(IF)V", at = @At("HEAD"), cancellable = true)
     private void onAddStats(int foodAmount, float saturation, CallbackInfo ci) {
-        if (Holder.upgradeMaxHunger > 0) {
-            int maxFood = 20 + Holder.upgradeMaxHunger * 2;
-            // Vanilla capped foodLevel at 20; if we can go higher, add back what was lost
-            if (this.foodLevel >= 20 && this.foodLevel < maxFood) {
-                this.foodLevel = Math.min(this.foodLevel + foodAmount, maxFood);
+        if (!applyingFoodBonus && Holder.upgradeFoodEfficiency > 0 && foodAmount > 0) {
+            float multiplier = 1.0f + Holder.upgradeFoodEfficiency * 0.10f;
+            int boostedFood = Math.max(foodAmount, Math.round(foodAmount * multiplier));
+            float boostedSaturation = saturation * multiplier;
+            applyingFoodBonus = true;
+            try {
+                ((FoodStats) (Object) this).addStats(boostedFood, boostedSaturation);
+            } finally {
+                applyingFoodBonus = false;
             }
+            ci.cancel();
         }
     }
 }

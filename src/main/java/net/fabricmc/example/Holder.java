@@ -39,7 +39,7 @@ public class Holder {
 
     public static int upgradeRegenSpeed = 0;        // Max 5 (Regeneration Speed)
     public static int upgradeMaxHealth = 0;         // Max 5 (Max Health Up)
-    public static int upgradeMaxHunger = 0;         // Max 3 (Max Hunger Up)
+    public static int upgradeFoodEfficiency = 0;    // Max 10 (Food Efficiency)
 
     // Helper states
     public static int lastHealth = -1;
@@ -60,6 +60,29 @@ public class Holder {
         if (currentWorldDir != null) {
             save(currentWorldDir);
         }
+    }
+
+    public static void resetSkills() {
+        miningPoints += upgradeMiningSpeed + upgradeOreBonusLoot;
+        fightingPoints += upgradeAttackReach + upgradeAttackDamage;
+        survivalPoints += upgradeRegenSpeed + upgradeMaxHealth + upgradeFoodEfficiency;
+
+        upgradeMiningSpeed = 0;
+        upgradeOreBonusLoot = 0;
+        upgradeAttackReach = 0;
+        upgradeAttackDamage = 0;
+        upgradeRegenSpeed = 0;
+        upgradeMaxHealth = 0;
+        upgradeFoodEfficiency = 0;
+
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.thePlayer != null) {
+            float maxHp = mc.thePlayer.getMaxHealth();
+            if (mc.thePlayer.getHealth() > maxHp) {
+                mc.thePlayer.setHealth(maxHp);
+            }
+        }
+        saveBookmarks();
     }
 
     public static int getRequiredXP(int level) {
@@ -161,7 +184,7 @@ public class Holder {
             writer.println("upgradeAttackDamage:" + upgradeAttackDamage);
             writer.println("upgradeRegenSpeed:" + upgradeRegenSpeed);
             writer.println("upgradeMaxHealth:" + upgradeMaxHealth);
-            writer.println("upgradeMaxHunger:" + upgradeMaxHunger);
+            writer.println("upgradeFoodEfficiency:" + upgradeFoodEfficiency);
             writer.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -218,7 +241,7 @@ public class Holder {
         upgradeAttackDamage = 0;
         upgradeRegenSpeed = 0;
         upgradeMaxHealth = 0;
-        upgradeMaxHunger = 0;
+        upgradeFoodEfficiency = 0;
         lastHealth = -1;
         lastFood = -1;
         originalGamma = -1.0f;
@@ -318,7 +341,7 @@ public class Holder {
                         else if (key.equals("upgradeAttackDamage")) upgradeAttackDamage = val;
                         else if (key.equals("upgradeRegenSpeed")) upgradeRegenSpeed = val;
                         else if (key.equals("upgradeMaxHealth")) upgradeMaxHealth = val;
-                        else if (key.equals("upgradeMaxHunger")) upgradeMaxHunger = val;
+                        else if (key.equals("upgradeFoodEfficiency")) upgradeFoodEfficiency = val;
                     } catch (NumberFormatException e) {
                     }
                 }
