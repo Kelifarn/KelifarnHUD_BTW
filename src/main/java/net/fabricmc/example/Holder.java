@@ -36,10 +36,43 @@ public class Holder {
 
     public static int upgradeAttackReach = 0;       // Max 3 (Attack Reach)
     public static int upgradeAttackDamage = 0;      // Max 5 (Attack Damage)
+    public static int upgradeMobLoot = 0;           // Extra common mob drops
 
     public static int upgradeRegenSpeed = 0;        // Max 5 (Regeneration Speed)
     public static int upgradeMaxHealth = 0;         // Max 5 (Max Health Up)
     public static int upgradeFoodEfficiency = 0;    // Max 10 (Food Efficiency)
+
+    public static int upgradeMaxFood = 0;           // Max Hunger (bigger food bar capacity)
+
+    // ===== Single source of truth for all skill limits (change here -> changes logic AND UI) =====
+    public static final int MAX_MINING_SPEED = 40;
+    public static final int MAX_ORE_BONUS = 30;
+    public static final int MAX_ATTACK_REACH = 3;
+    public static final int MAX_ATTACK_DAMAGE = 10;
+    public static final int MAX_MOB_LOOT = 10;
+    public static final float MOB_LOOT_CHANCE_MIN = 0.05f; // level 1
+    public static final float MOB_LOOT_CHANCE_MAX = 0.50f; // max level
+    public static final int MAX_REGEN_SPEED = 20;
+    public static final int MAX_HEALTH_UPGRADE = 40;
+    public static final int MAX_FOOD_EFFICIENCY = 10;
+    public static final int MAX_FOOD_CAPACITY = 10;
+    // Branch level caps = total points the branch can ever give (derived from the limits above).
+    // After a branch reaches its cap it stops gaining XP, levels and points.
+    public static final int MAX_MINING_LEVEL = MAX_MINING_SPEED + MAX_ORE_BONUS;
+    public static final int MAX_FIGHTING_LEVEL = MAX_ATTACK_REACH + MAX_ATTACK_DAMAGE + MAX_MOB_LOOT;
+    public static final int MAX_SURVIVAL_LEVEL = MAX_REGEN_SPEED + MAX_HEALTH_UPGRADE + MAX_FOOD_EFFICIENCY + MAX_FOOD_CAPACITY;
+
+    // Hunger: BTW food bar is 0..60 (10 shanks x 6). Each Max Hunger level adds FOOD_PER_LEVEL.
+    public static final int BASE_MAX_FOOD = 60;
+    public static final int FOOD_PER_LEVEL = 6;
+
+    // Mining XP per broken block (block id is captured before the block is destroyed)
+    public static final int XP_MINE_ORE = 20;
+    public static final int XP_MINE_BLOCK = 5;
+
+    // Combat XP per kill
+    public static final int XP_KILL_HOSTILE = 10;
+    public static final int XP_KILL_PASSIVE = 20;
 
     // Helper states
     public static int lastHealth = -1;
@@ -64,16 +97,18 @@ public class Holder {
 
     public static void resetSkills() {
         miningPoints += upgradeMiningSpeed + upgradeOreBonusLoot;
-        fightingPoints += upgradeAttackReach + upgradeAttackDamage;
-        survivalPoints += upgradeRegenSpeed + upgradeMaxHealth + upgradeFoodEfficiency;
+        fightingPoints += upgradeAttackReach + upgradeAttackDamage + upgradeMobLoot;
+        survivalPoints += upgradeRegenSpeed + upgradeMaxHealth + upgradeFoodEfficiency + upgradeMaxFood;
 
         upgradeMiningSpeed = 0;
         upgradeOreBonusLoot = 0;
         upgradeAttackReach = 0;
         upgradeAttackDamage = 0;
+        upgradeMobLoot = 0;
         upgradeRegenSpeed = 0;
         upgradeMaxHealth = 0;
         upgradeFoodEfficiency = 0;
+        upgradeMaxFood = 0;
 
         Minecraft mc = Minecraft.getMinecraft();
         if (mc != null && mc.thePlayer != null) {
@@ -82,57 +117,179 @@ public class Holder {
                 mc.thePlayer.setHealth(maxHp);
             }
         }
-        saveBookmarks();
+        saveAbilities();
     }
 
     public static int getRequiredXP(int level) {
         return 100 * (level/5 + 1);
     }
 
-    public static void addMiningXP(int amount) {
+    public static int getMaxFood() {
+        return BASE_MAX_FOOD + upgradeMaxFood * FOOD_PER_LEVEL;
+    }
+
+    /** Extra-loot chance for the current skill level (0 if untrained). Interpolates 5% at level 1 to 50% at MAX_MOB_LOOT. */
+    public static float getMobLootChance() {
+        return getMobLootChanceForLevel(upgradeMobLoot);
+    }
+
+    public static float getMobLootChanceForLevel(int level) {
+        if (level <= 0) return 0.0f;
+        if (MAX_MOB_LOOT <= 1 || level >= MAX_MOB_LOOT) return MOB_LOOT_CHANCE_MAX;
+        return MOB_LOOT_CHANCE_MIN + (MOB_LOOT_CHANCE_MAX - MOB_LOOT_CHANCE_MIN) * (level - 1) / (float) (MAX_MOB_LOOT - 1);
+    }
+
+    /** Converts BTW food units (0..60+) to shanks (units / 6). */
+    public static float unitsToShanks(int units) {
+        return units / (float) FOOD_PER_LEVEL;
+    }
+
+    /** Whole shanks as "10", fractional as "7.5" (always a dot, never a comma). */
+    public static String formatShanks(int units) {
+        float shanks = unitsToShanks(units);
+        if (shanks == (float) ((int) shanks)) {
+            return Integer.toString((int) shanks);
+        }
+        return String.format(java.util.Locale.US, "%.1f", shanks);
+    }
+
+    /**
+     * Food Efficiency bonus, same formula as FoodStatsMixin.onAddStats:
+     * +10% per level, rounded, never less than the base amount.
+     */
+    public static int getBoostedFoodAmount(int foodAmount) {
+        if (foodAmount <= 0) return 0;
+        if (upgradeFoodEfficiency <= 0) return foodAmount;
+        float multiplier = 1.0f + upgradeFoodEfficiency * 0.10f;
+        return Math.max(foodAmount, Math.round(foodAmount * multiplier));
+    }
+
+    /**
+     * How many food units eating this stack would actually add right now
+     * (ItemFood.getHungerRestored, Food Efficiency, capped by remaining hunger).
+     * 0 if the item is not food or the player is already full.
+     */
+    public static int getPredictedFoodGain(EntityPlayer player, ItemStack stack) {
+        if (player == null || stack == null) return 0;
+        Item item = stack.getItem();
+        if (!(item instanceof ItemFood)) return 0;
+        int boosted = getBoostedFoodAmount(((ItemFood) item).getHungerRestored());
+        int room = getMaxFood() - player.getFoodStats().getFoodLevel();
+        if (boosted <= 0 || room <= 0) return 0;
+        return Math.min(boosted, room);
+    }
+
+    private static void notifyLevelUp(String msg) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.thePlayer != null) {
+            mc.thePlayer.addChatMessage(msg);
+        }
+    }
+
+    public static synchronized void addMiningXP(int amount) {
+        if (amount <= 0 || miningLevel >= MAX_MINING_LEVEL) return;
         miningXP += amount;
-        int req = getRequiredXP(miningLevel);
-        if (miningXP >= req) {
-            miningXP -= req;
+        while (miningLevel < MAX_MINING_LEVEL && miningXP >= getRequiredXP(miningLevel)) {
+            miningXP -= getRequiredXP(miningLevel);
             miningLevel++;
             miningPoints++;
-            Minecraft.getMinecraft().thePlayer.addChatMessage("\u00a7a[Abilities] Mining Level Up! Level " + miningLevel + " (\u00a7e+1 Point\u00a7a)");
+            notifyLevelUp("\u00a7a[Abilities] Mining Level Up! Level " + miningLevel + " (\u00a7e+1 Point\u00a7a)");
         }
-        saveBookmarks(); // Save state
+        if (miningLevel >= MAX_MINING_LEVEL) miningXP = 0;
+        saveAbilities();
     }
 
-    public static void addFightingXP(int amount) {
+    public static synchronized void addFightingXP(int amount) {
+        if (amount <= 0 || fightingLevel >= MAX_FIGHTING_LEVEL) return;
         fightingXP += amount;
-        int req = getRequiredXP(fightingLevel);
-        if (fightingXP >= req) {
-            fightingXP -= req;
+        while (fightingLevel < MAX_FIGHTING_LEVEL && fightingXP >= getRequiredXP(fightingLevel)) {
+            fightingXP -= getRequiredXP(fightingLevel);
             fightingLevel++;
             fightingPoints++;
-            Minecraft.getMinecraft().thePlayer.addChatMessage("\u00a7c[Abilities] Fighting Level Up! Level " + fightingLevel + " (\u00a7e+1 Point\u00a7c)");
+            notifyLevelUp("\u00a7c[Abilities] Fighting Level Up! Level " + fightingLevel + " (\u00a7e+1 Point\u00a7c)");
         }
-        saveBookmarks(); // Save state
+        if (fightingLevel >= MAX_FIGHTING_LEVEL) fightingXP = 0;
+        saveAbilities();
     }
 
-    public static void addSurvivalXP(int amount) {
+    public static synchronized void addSurvivalXP(int amount) {
+        if (amount <= 0 || survivalLevel >= MAX_SURVIVAL_LEVEL) return;
         survivalXP += amount;
-        int req = getRequiredXP(survivalLevel);
-        if (survivalXP >= req) {
-            survivalXP -= req;
+        while (survivalLevel < MAX_SURVIVAL_LEVEL && survivalXP >= getRequiredXP(survivalLevel)) {
+            survivalXP -= getRequiredXP(survivalLevel);
             survivalLevel++;
             survivalPoints++;
-            Minecraft.getMinecraft().thePlayer.addChatMessage("\u00a7b[Abilities] Survival Level Up! Level " + survivalLevel + " (\u00a7e+1 Point\u00a7b)");
+            notifyLevelUp("\u00a7b[Abilities] Survival Level Up! Level " + survivalLevel + " (\u00a7e+1 Point\u00a7b)");
         }
-        saveBookmarks(); // Save state
+        if (survivalLevel >= MAX_SURVIVAL_LEVEL) survivalXP = 0;
+        saveAbilities();
     }
 
-    public static void onBlockBroken() {
-        addMiningXP(100);
+    public static void onBlockBroken(Block block) {
+        addMiningXP(isOreBlock(block) ? XP_MINE_ORE : XP_MINE_BLOCK);
     }
 
-    public static void onMobDeath(EntityLivingBase lastAttacker) {
-        addFightingXP(100);
+    /**
+     * True for mineable ore veins: vanilla/BTW ore blocks (including nether quartz and redstone).
+     * BTW replaces the Block.ore* instances with OreBlock / OreBlockStaged subclasses of BlockOre.
+     * Redstone ore does not extend BlockOre, so it is matched separately.
+     * Loose ore-chunk blocks and ore storage (iron/gold blocks) are not counted as ore.
+     */
+    public static boolean isOreBlock(Block block) {
+        if (block == null) return false;
+        if (block instanceof BlockOre || block instanceof BlockRedstoneOre) return true;
+        return block == Block.oreCoal
+                || block == Block.oreIron
+                || block == Block.oreGold
+                || block == Block.oreDiamond
+                || block == Block.oreLapis
+                || block == Block.oreRedstone
+                || block == Block.oreRedstoneGlowing
+                || block == Block.oreEmerald
+                || block == Block.oreNetherQuartz;
     }
 
+    /**
+     * Spawns bonus ore drops on the given (server) world, matching vanilla dropBlockAsItem_do
+     * offsets and a 10-tick pickup delay so the items can actually be picked up.
+     */
+    public static void tryDropOreBonus(World world, int x, int y, int z, Block block, int meta) {
+        if (world == null || world.isRemote || upgradeOreBonusLoot <= 0 || block == null) return;
+        if (!isOreBlock(block)) return;
+        if (world.getGameRules() != null && !world.getGameRules().getGameRuleBooleanValue("doTileDrops")) return;
+
+        Random rand = world.rand;
+        float chance = upgradeOreBonusLoot * 0.1f;
+        int guaranteed = (int) chance;
+        int bonusCount = guaranteed + (rand.nextFloat() < (chance - guaranteed) ? 1 : 0);
+        if (bonusCount <= 0) return;
+
+        int dropId = block.idDropped(meta, rand, 0);
+        if (dropId <= 0) return;
+        int dropMeta = block.damageDropped(meta);
+
+        float spread = 0.7f;
+        double dx = (double) (rand.nextFloat() * spread) + (double) (1.0f - spread) * 0.5d;
+        double dy = (double) (rand.nextFloat() * spread) + (double) (1.0f - spread) * 0.5d;
+        double dz = (double) (rand.nextFloat() * spread) + (double) (1.0f - spread) * 0.5d;
+        EntityItem bonusItem = new EntityItem(world, x + dx, y + dy, z + dz, new ItemStack(dropId, bonusCount, dropMeta));
+        bonusItem.delayBeforeCanPickup = 10;
+        world.spawnEntityInWorld(bonusItem);
+    }
+
+    /** Called when a player kills a living entity. Never casts: uses instanceof only. */
+    public static void onMobDeath(EntityLivingBase victim) {
+        if (victim == null || victim instanceof EntityPlayer) return;
+        addFightingXP(victim instanceof IMob ? XP_KILL_HOSTILE : XP_KILL_PASSIVE);
+    }
+
+    /** Writes only abilities.dat (cheap; used on every XP / upgrade change). */
+    public static void saveAbilities() {
+        if (currentWorldDir == null) return;
+        File hudDir = new File(currentWorldDir, "kelifarn_hud");
+        if (!hudDir.exists()) hudDir.mkdirs();
+        writeAbilities(hudDir);
+    }
     public static void save(File worldDir) {
         if (worldDir == null)
             return;
@@ -165,7 +322,10 @@ public class Holder {
             e.printStackTrace();
         }
 
-        // Save abilities
+        writeAbilities(hudDir);
+    }
+
+    private static synchronized void writeAbilities(File hudDir) {
         try {
             PrintWriter writer = new PrintWriter(new FileWriter(new File(hudDir, "abilities.dat")));
             writer.println("miningXP:" + miningXP);
@@ -182,9 +342,11 @@ public class Holder {
             writer.println("upgradeOreBonusLoot:" + upgradeOreBonusLoot);
             writer.println("upgradeAttackReach:" + upgradeAttackReach);
             writer.println("upgradeAttackDamage:" + upgradeAttackDamage);
+            writer.println("upgradeMobLoot:" + upgradeMobLoot);
             writer.println("upgradeRegenSpeed:" + upgradeRegenSpeed);
             writer.println("upgradeMaxHealth:" + upgradeMaxHealth);
             writer.println("upgradeFoodEfficiency:" + upgradeFoodEfficiency);
+            writer.println("upgradeMaxFood:" + upgradeMaxFood);
             writer.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -239,9 +401,12 @@ public class Holder {
         upgradeOreBonusLoot = 0;
         upgradeAttackReach = 0;
         upgradeAttackDamage = 0;
+        upgradeMobLoot = 0;
         upgradeRegenSpeed = 0;
         upgradeMaxHealth = 0;
         upgradeFoodEfficiency = 0;
+        upgradeMaxFood = 0;
+        currentWorldDir = null;
         lastHealth = -1;
         lastFood = -1;
         originalGamma = -1.0f;
@@ -339,9 +504,11 @@ public class Holder {
                         else if (key.equals("upgradeOreBonusLoot")) upgradeOreBonusLoot = val;
                         else if (key.equals("upgradeAttackReach")) upgradeAttackReach = val;
                         else if (key.equals("upgradeAttackDamage")) upgradeAttackDamage = val;
+                        else if (key.equals("upgradeMobLoot")) upgradeMobLoot = val;
                         else if (key.equals("upgradeRegenSpeed")) upgradeRegenSpeed = val;
                         else if (key.equals("upgradeMaxHealth")) upgradeMaxHealth = val;
                         else if (key.equals("upgradeFoodEfficiency")) upgradeFoodEfficiency = val;
+                        else if (key.equals("upgradeMaxFood")) upgradeMaxFood = val;
                     } catch (NumberFormatException e) {
                     }
                 }

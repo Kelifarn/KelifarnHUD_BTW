@@ -92,6 +92,55 @@ public class KelifarnHUD {
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 	}
 
+	/** Replaces BTW's shank icons with a coloured shank + number (in shanks, e.g. 7.5/10). */
+	@Inject(method = "drawFoodOverlay(II)V", at = @At("HEAD"), cancellable = true)
+	private void kelifarnhud$drawNumericFood(int a, int b, CallbackInfo ci) {
+		ci.cancel();
+		if (mc.thePlayer == null || this.hudWidth == 0) {
+			return;
+		}
+		int food = mc.thePlayer.getFoodStats().getFoodLevel();
+		int maxFood = Holder.getMaxFood();
+		boolean regenerating = food > 24 && mc.thePlayer.shouldHeal();
+		int color = 0xFFFF55; // yellow
+		if (regenerating) {
+			color = 0x55FF55; // green
+		} else if (food <= 24) {
+			color = 0xFF5555; // red (too hungry to regenerate)
+		}
+
+		String text = Holder.formatShanks(food) + "/" + Holder.formatShanks(maxFood);
+		int gain = Holder.getPredictedFoodGain(mc.thePlayer, mc.thePlayer.getCurrentEquippedItem());
+		String gainText = gain > 0 ? "+" + Holder.formatShanks(gain) : null;
+		boolean showGain = gainText != null && (Minecraft.getSystemTime() / 400L) % 2L == 0;
+
+		int textW = mc.fontRenderer.getStringWidth(text);
+		int gainW = (gainText != null) ? 3 + mc.fontRenderer.getStringWidth(gainText) : 0;
+		int right = this.hudWidth / 2 + 91;
+		int iconX = right - (9 + 2 + textW + gainW);
+		int topY = this.hudHeight - 39;
+		int textY = topY + 1;
+
+		GuiIngame self = (GuiIngame) (Object) this;
+		mc.getTextureManager().bindTexture(Gui.icons);
+		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+		int uFill = 52;
+		if (mc.thePlayer.isPotionActive(Potion.hunger)) {
+			uFill += 36;
+		}
+		self.drawTexturedModalRect(iconX, topY, 16, 27, 9, 9);
+		self.drawTexturedModalRect(iconX, topY, uFill, 27, 9, 9);
+
+		int textX = iconX + 11;
+		mc.fontRenderer.drawStringWithShadow(text, textX, textY, color);
+		if (showGain) {
+			mc.fontRenderer.drawStringWithShadow(gainText, textX + textW + 3, textY, 0x5555FF);
+		}
+
+		mc.getTextureManager().bindTexture(Gui.icons);
+		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+	}
+
 	@Inject(at = @At("RETURN"), method = "renderGameOverlay(FZII)V")
 	private void renderAttributes(CallbackInfo info) {
 		ScaledResolution var5 = new ScaledResolution(this.mc.gameSettings, this.mc.displayWidth, this.mc.displayHeight);

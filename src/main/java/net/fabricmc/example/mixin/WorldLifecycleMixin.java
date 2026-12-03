@@ -1,6 +1,7 @@
 package net.fabricmc.example.mixin;
 
 import net.fabricmc.example.Holder;
+import net.minecraft.src.IntegratedServer;
 import net.minecraft.src.Minecraft;
 import net.minecraft.src.WorldClient;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,66 +25,50 @@ public abstract class WorldLifecycleMixin {
     private void onWorldLoad(WorldClient world, String message, CallbackInfo ci) {
         Minecraft mc = (Minecraft) (Object) this;
         if (world == null) {
-            // Unloading world/returning to menu - Save data
-            if (mc.theWorld != null) {
-                File saveDir = getSaveDirectory(mc);
-                if (saveDir != null) {
-                    Holder.save(saveDir);
-                }
+            // Leaving the world / going to menu: save what is loaded and forget it,
+            // so the next world always loads its own data (or starts clean).
+            if (Holder.currentWorldDir != null) {
+                Holder.save(Holder.currentWorldDir);
             }
+            Holder.load(null);
         } else {
-            // Loading new world
-            File saveDir = getSaveDirectory(mc, world);
-            if (saveDir != null) {
-                Holder.load(saveDir);
+            File saveDir = getSaveDirectory(mc);
+            // Same world again (e.g. dimension change): keep the in-memory data.
+            if (saveDir != null && saveDir.equals(Holder.currentWorldDir)) {
+                return;
             }
+            if (Holder.currentWorldDir != null) {
+                Holder.save(Holder.currentWorldDir);
+            }
+            Holder.load(saveDir);
         }
     }
 
     @Inject(method = "shutdown", at = @At("HEAD"))
     private void onShutdown(CallbackInfo ci) {
-        Minecraft mc = (Minecraft) (Object) this;
-        if (mc.theWorld != null) {
-            File saveDir = getSaveDirectory(mc);
-            if (saveDir != null) {
-                Holder.save(saveDir);
-            }
+        if (Holder.currentWorldDir != null) {
+            Holder.save(Holder.currentWorldDir);
         }
     }
 
+    /**
+     * Per-world data folder. NOTE: WorldClient.getSaveHandler().getWorldDirectoryName() always returns
+     * "none" on the client (SaveHandlerMP), which made every world share saves/none/. For singleplayer
+     * we take the real folder name from the integrated server instead.
+     */
     private File getSaveDirectory(Minecraft mc) {
-        if (mc.isSingleplayer()) {
-            if (mc.theWorld != null && mc.theWorld.getSaveHandler() != null) {
-                String folderName = mc.theWorld.getSaveHandler().getWorldDirectoryName();
+        IntegratedServer server = mc.getIntegratedServer();
+        if (server != null) {
+            String folderName = server.getFolderName();
+            if (folderName != null && !folderName.isEmpty()) {
                 return new File(new File(mcDataDir, "saves"), folderName);
             }
-        } else {
-            // Multiplayer server-specific folder
-            if (currentServerData != null) {
-                String serverName = currentServerData.serverIP.replace(":", "_");
-                File multiDir = new File(mcDataDir, "saves_multiplayer");
-                if (!multiDir.exists())
-                    multiDir.mkdirs();
-                return new File(multiDir, serverName);
-            }
-        }
-        return null;
-    }
-
-    private File getSaveDirectory(Minecraft mc, WorldClient world) {
-        if (mc.isSingleplayer()) {
-            if (world != null && world.getSaveHandler() != null) {
-                String folderName = world.getSaveHandler().getWorldDirectoryName();
-                return new File(new File(mcDataDir, "saves"), folderName);
-            }
-        } else {
-            if (currentServerData != null) {
-                String serverName = currentServerData.serverIP.replace(":", "_");
-                File multiDir = new File(mcDataDir, "saves_multiplayer");
-                if (!multiDir.exists())
-                    multiDir.mkdirs();
-                return new File(multiDir, serverName);
-            }
+        } else if (currentServerData != null) {
+            String serverName = currentServerData.serverIP.replace(":", "_");
+            File multiDir = new File(mcDataDir, "saves_multiplayer");
+            if (!multiDir.exists())
+                multiDir.mkdirs();
+            return new File(multiDir, serverName);
         }
         return null;
     }
