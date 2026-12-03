@@ -4,11 +4,18 @@ import net.minecraft.src.*;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 
-import java.util.Iterator;
+import java.util.HashMap;
+import java.util.Map;
 
 public class GuiFullMap extends GuiScreen {
+    private static final float MIN_SCALE = 0.125f;
+    private static final float MAX_SCALE = 16.0f;
+
     private final Minecraft mc = Minecraft.getMinecraft();
+    private final Map<Long, DynamicTexture> regionTextures = new HashMap<Long, DynamicTexture>();
+    private boolean texturesBuilt = false;
     private float mapScale = 1.0f;
     private double offsetX = 0;
     private double offsetZ = 0;
@@ -30,20 +37,46 @@ public class GuiFullMap extends GuiScreen {
         int width = res.getScaledWidth();
         int height = res.getScaledHeight();
 
-        // Render explored chunks
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
-        for (Long key : Holder.exploredChunks) {
-            int chunkX = (int) (key >> 32);
-            int chunkZ = (int) (key & 0xFFFFFFFFL);
+        if (!texturesBuilt) {
+            buildRegionTextures();
+        }
 
-            double screenX = width / 2.0 + (chunkX * 16 - offsetX) * mapScale;
-            double screenY = height / 2.0 + (chunkZ * 16 - offsetZ) * mapScale;
-            double size = 16 * mapScale;
+        // Render explored surface map regions
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
-            if (screenX + size > 0 && screenX < width && screenY + size > 0 && screenY < height) {
-                drawRectInner((int) screenX, (int) screenY, (int) (screenX + size), (int) (screenY + size), 0xFF555555);
+        Tessellator tessellator = Tessellator.instance;
+        double regionSizeScreen = 256.0 * mapScale;
+
+        for (Map.Entry<Long, DynamicTexture> entry : regionTextures.entrySet()) {
+            long regionKey = entry.getKey();
+            int regionX = (int) (regionKey >> 32);
+            int regionZ = (int) (regionKey & 0xFFFFFFFFL);
+
+            double screenX1 = width / 2.0 + (regionX * 256.0 - offsetX) * mapScale;
+            double screenY1 = height / 2.0 + (regionZ * 256.0 - offsetZ) * mapScale;
+            double screenX2 = screenX1 + regionSizeScreen;
+            double screenY2 = screenY1 + regionSizeScreen;
+
+            if (screenX2 > 0 && screenX1 < width && screenY2 > 0 && screenY1 < height) {
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, entry.getValue().getGlTextureId());
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+
+                tessellator.startDrawingQuads();
+                tessellator.addVertexWithUV(screenX1, screenY2, 0.0, 0.0, 1.0);
+                tessellator.addVertexWithUV(screenX2, screenY2, 0.0, 1.0, 1.0);
+                tessellator.addVertexWithUV(screenX2, screenY1, 0.0, 1.0, 0.0);
+                tessellator.addVertexWithUV(screenX1, screenY1, 0.0, 0.0, 0.0);
+                tessellator.draw();
             }
         }
+
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
 
         // Render bookmarks
         for (Bookmark b : Holder.bookmarks) {
@@ -142,6 +175,10 @@ public class GuiFullMap extends GuiScreen {
                 mapScale *= 1.1f;
             else
                 mapScale /= 1.1f;
+            if (mapScale < MIN_SCALE)
+                mapScale = MIN_SCALE;
+            if (mapScale > MAX_SCALE)
+                mapScale = MAX_SCALE;
         }
 
         if (draggingX != -1) {
@@ -161,6 +198,67 @@ public class GuiFullMap extends GuiScreen {
         if (key == Keyboard.KEY_M || key == Keyboard.KEY_ESCAPE) {
             mc.displayGuiScreen(null);
         }
+    }
+
+    @Override
+    public void onGuiClosed() {
+        clearRegionTextures();
+        Holder.saveMapIfDirty();
+        super.onGuiClosed();
+    }
+
+    private void buildRegionTextures() {
+        clearRegionTextures();
+
+        for (Long chunkKey : Holder.exploredChunks) {
+            int chunkX = (int) (chunkKey >> 32);
+            int chunkZ = (int) (chunkKey & 0xFFFFFFFFL);
+            int regionX = chunkX >> 4;
+            int regionZ = chunkZ >> 4;
+            long regionKey = Holder.getChunkKeyFromChunk(regionX, regionZ);
+
+            DynamicTexture tex = regionTextures.get(regionKey);
+            if (tex == null) {
+                tex = new DynamicTexture(256, 256);
+                regionTextures.put(regionKey, tex);
+            }
+
+            int[] texData = tex.getTextureData();
+            int baseX = (chunkX & 15) << 4;
+            int baseZ = (chunkZ & 15) << 4;
+            int[] chunkPixels = Holder.exploredChunkColors.get(chunkKey);
+
+            if (chunkPixels != null && chunkPixels.length >= 256) {
+                for (int lz = 0; lz < 16; lz++) {
+                    int rowOffset = (baseZ + lz) << 8;
+                    int srcOffset = lz << 4;
+                    for (int lx = 0; lx < 16; lx++) {
+                        texData[rowOffset | (baseX + lx)] = chunkPixels[srcOffset | lx];
+                    }
+                }
+            } else {
+                // Fallback for legacy explored chunks without stored surface colors
+                for (int lz = 0; lz < 16; lz++) {
+                    int rowOffset = (baseZ + lz) << 8;
+                    for (int lx = 0; lx < 16; lx++) {
+                        texData[rowOffset | (baseX + lx)] = 0xFF555555;
+                    }
+                }
+            }
+        }
+
+        for (DynamicTexture tex : regionTextures.values()) {
+            tex.updateDynamicTexture();
+        }
+        texturesBuilt = true;
+    }
+
+    private void clearRegionTextures() {
+        for (DynamicTexture tex : regionTextures.values()) {
+            tex.unloadGLTexture();
+        }
+        regionTextures.clear();
+        texturesBuilt = false;
     }
 
     private void drawRectInner(int x1, int y1, int x2, int y2, int color) {

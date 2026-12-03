@@ -6,8 +6,10 @@
   "mixins": [],
   "client": [
     "EntityLivingMixin",
+    "EntityLivingBaseMixin",
     "PlayerControllerMixin",
     "EntityPlayerMixin",
+    "FoodStatsMixin",
     "KelifarnHUD",
     "AutoFishClient",
     "MinimapMixin",

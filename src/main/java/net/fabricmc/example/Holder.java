@@ -3,6 +3,8 @@ package net.fabricmc.example;
 import net.minecraft.src.*;
 import java.io.*;
 import java.util.*;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 public class Holder {
     public static boolean autoFishEnabled = false;
@@ -10,6 +12,8 @@ public class Holder {
 
     // Map & Bookmark data
     public static Set<Long> exploredChunks = new HashSet<Long>();
+    public static Map<Long, int[]> exploredChunkColors = new HashMap<Long, int[]>();
+    public static boolean mapDirty = false;
     public static List<Bookmark> bookmarks = new ArrayList<Bookmark>();
     public static File currentWorldDir = null;
 
@@ -27,7 +31,15 @@ public class Holder {
     public static int survivalPoints = 0;
 
     // Active Upgrade Perks
-    public static int upgradeMiningSpeed = 0;       // Max 20 (Fast Miner)
+    public static int upgradeMiningSpeed = 0;       // Max 3 (Fast Miner)
+    public static int upgradeOreBonusLoot = 0;      // Max 5 (Ore Bonus Loot)
+
+    public static int upgradeAttackReach = 0;       // Max 3 (Attack Reach)
+    public static int upgradeAttackDamage = 0;      // Max 5 (Attack Damage)
+
+    public static int upgradeRegenSpeed = 0;        // Max 5 (Regeneration Speed)
+    public static int upgradeMaxHealth = 0;         // Max 5 (Max Health Up)
+    public static int upgradeMaxHunger = 0;         // Max 3 (Max Hunger Up)
 
     // Helper states
     public static int lastHealth = -1;
@@ -37,7 +49,11 @@ public class Holder {
     public static Map<Integer, Long> lastAttackedMobs = new HashMap<Integer, Long>();
 
     public static long getChunkKey(int x, int z) {
-        return ((long) (x >> 4) << 32) | ((z >> 4) & 0xFFFFFFFFL);
+        return getChunkKeyFromChunk(x >> 4, z >> 4);
+    }
+
+    public static long getChunkKeyFromChunk(int chunkX, int chunkZ) {
+        return ((long) chunkX << 32) | (chunkZ & 0xFFFFFFFFL);
     }
 
     public static void saveBookmarks() {
@@ -87,11 +103,11 @@ public class Holder {
     }
 
     public static void onBlockBroken() {
-        addMiningXP(1);
+        addMiningXP(100);
     }
 
     public static void onMobDeath(EntityLivingBase lastAttacker) {
-        addFightingXP(1);
+        addFightingXP(100);
     }
 
     public static void save(File worldDir) {
@@ -112,6 +128,8 @@ public class Holder {
         } catch (IOException e) {
             e.printStackTrace();
         }
+
+        saveMapTiles(hudDir);
 
         // Save bookmarks
         try {
@@ -138,7 +156,43 @@ public class Holder {
             writer.println("survivalPoints:" + survivalPoints);
 
             writer.println("upgradeMiningSpeed:" + upgradeMiningSpeed);
+            writer.println("upgradeOreBonusLoot:" + upgradeOreBonusLoot);
+            writer.println("upgradeAttackReach:" + upgradeAttackReach);
+            writer.println("upgradeAttackDamage:" + upgradeAttackDamage);
+            writer.println("upgradeRegenSpeed:" + upgradeRegenSpeed);
+            writer.println("upgradeMaxHealth:" + upgradeMaxHealth);
+            writer.println("upgradeMaxHunger:" + upgradeMaxHunger);
             writer.close();
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void saveMapIfDirty() {
+        if (mapDirty && currentWorldDir != null) {
+            File hudDir = new File(currentWorldDir, "kelifarn_hud");
+            if (!hudDir.exists()) {
+                hudDir.mkdirs();
+            }
+            saveMapTiles(hudDir);
+        }
+    }
+
+    private static void saveMapTiles(File hudDir) {
+        File mapFile = new File(hudDir, "map_tiles.dat");
+        try {
+            DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(mapFile))));
+            out.writeInt(1); // format version
+            out.writeInt(exploredChunkColors.size());
+            for (Map.Entry<Long, int[]> entry : exploredChunkColors.entrySet()) {
+                out.writeLong(entry.getKey());
+                int[] pixels = entry.getValue();
+                for (int i = 0; i < 256; i++) {
+                    out.writeInt(i < pixels.length ? pixels[i] : 0);
+                }
+            }
+            out.close();
+            mapDirty = false;
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -146,6 +200,8 @@ public class Holder {
 
     public static void load(File worldDir) {
         exploredChunks.clear();
+        exploredChunkColors.clear();
+        mapDirty = false;
         bookmarks.clear();
         miningXP = 0;
         miningLevel = 0;
@@ -157,6 +213,12 @@ public class Holder {
         survivalLevel = 0;
         survivalPoints = 0;
         upgradeMiningSpeed = 0;
+        upgradeOreBonusLoot = 0;
+        upgradeAttackReach = 0;
+        upgradeAttackDamage = 0;
+        upgradeRegenSpeed = 0;
+        upgradeMaxHealth = 0;
+        upgradeMaxHunger = 0;
         lastHealth = -1;
         lastFood = -1;
         originalGamma = -1.0f;
@@ -183,6 +245,30 @@ public class Holder {
                     }
                 }
                 reader.close();
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        }
+
+        // Load colored surface map tiles
+        File mapFile = new File(hudDir, "map_tiles.dat");
+        if (mapFile.exists()) {
+            try {
+                DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(new FileInputStream(mapFile))));
+                int version = in.readInt();
+                if (version == 1) {
+                    int count = in.readInt();
+                    for (int c = 0; c < count; c++) {
+                        long key = in.readLong();
+                        int[] pixels = new int[256];
+                        for (int i = 0; i < 256; i++) {
+                            pixels[i] = in.readInt();
+                        }
+                        exploredChunkColors.put(key, pixels);
+                        exploredChunks.add(key);
+                    }
+                }
+                in.close();
             } catch (IOException e) {
                 e.printStackTrace();
             }
@@ -227,6 +313,12 @@ public class Holder {
                         else if (key.equals("survivalLevel")) survivalLevel = val;
                         else if (key.equals("survivalPoints")) survivalPoints = val;
                         else if (key.equals("upgradeMiningSpeed")) upgradeMiningSpeed = val;
+                        else if (key.equals("upgradeOreBonusLoot")) upgradeOreBonusLoot = val;
+                        else if (key.equals("upgradeAttackReach")) upgradeAttackReach = val;
+                        else if (key.equals("upgradeAttackDamage")) upgradeAttackDamage = val;
+                        else if (key.equals("upgradeRegenSpeed")) upgradeRegenSpeed = val;
+                        else if (key.equals("upgradeMaxHealth")) upgradeMaxHealth = val;
+                        else if (key.equals("upgradeMaxHunger")) upgradeMaxHunger = val;
                     } catch (NumberFormatException e) {
                     }
                 }

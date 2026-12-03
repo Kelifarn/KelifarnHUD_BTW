@@ -20,13 +20,19 @@ public class GuiAbilitiesTree extends GuiScreen {
 
         // Mining Column (Column 1): centerX - 147, width = 86
         this.buttonList.add(new GuiButton(10, centerX - 147, centerY - 20, 86, 20, getUpgradeBtnText("Fast Miner", Holder.upgradeMiningSpeed, 20)));
-        
+        this.buttonList.add(new GuiButton(11, centerX - 147, centerY + 5, 86, 20, getUpgradeBtnText("Ore Bonus", Holder.upgradeOreBonusLoot, 5)));
+
         // Fighting Column (Column 2): centerX - 43, width = 86
-        
+        this.buttonList.add(new GuiButton(20, centerX - 43, centerY - 20, 86, 20, getUpgradeBtnText("Atk Reach", Holder.upgradeAttackReach, 3)));
+        this.buttonList.add(new GuiButton(21, centerX - 43, centerY + 5, 86, 20, getUpgradeBtnText("Atk Damage", Holder.upgradeAttackDamage, 5)));
+
         // Survival Column (Column 3): centerX + 61, width = 86
-        
-        // Reset and Close: bottom center
-        this.buttonList.add(new GuiButton(101, centerX + 5, centerY + 50, 90, 20, "Close"));
+        this.buttonList.add(new GuiButton(30, centerX + 61, centerY - 20, 86, 20, getUpgradeBtnText("Regen Speed", Holder.upgradeRegenSpeed, 5)));
+        this.buttonList.add(new GuiButton(31, centerX + 61, centerY + 5, 86, 20, getUpgradeBtnText("Max Health", Holder.upgradeMaxHealth, 5)));
+        this.buttonList.add(new GuiButton(32, centerX + 61, centerY + 30, 86, 20, getUpgradeBtnText("Max Hunger", Holder.upgradeMaxHunger, 3)));
+
+        // Close: bottom center
+        this.buttonList.add(new GuiButton(101, centerX - 45, centerY + 60, 90, 20, "Close"));
     }
 
     private String getUpgradeBtnText(String name, int level, int max) {
@@ -36,11 +42,58 @@ public class GuiAbilitiesTree extends GuiScreen {
 
     @Override
     protected void actionPerformed(GuiButton button) {
+        // Mining upgrades
         if (button.id == 10) { // Fast Miner
             if (Holder.miningPoints >= 1 && Holder.upgradeMiningSpeed < 3) {
                 Holder.miningPoints -= 1;
                 Holder.upgradeMiningSpeed += 1;
                 button.displayString = getUpgradeBtnText("Fast Miner", Holder.upgradeMiningSpeed, 3);
+                Holder.saveBookmarks();
+            }
+        } else if (button.id == 11) { // Ore Bonus Loot
+            if (Holder.miningPoints >= 1 && Holder.upgradeOreBonusLoot < 5) {
+                Holder.miningPoints -= 1;
+                Holder.upgradeOreBonusLoot += 1;
+                button.displayString = getUpgradeBtnText("Ore Bonus", Holder.upgradeOreBonusLoot, 5);
+                Holder.saveBookmarks();
+            }
+        }
+        // Fighting upgrades
+        else if (button.id == 20) { // Attack Reach
+            if (Holder.fightingPoints >= 1 && Holder.upgradeAttackReach < 3) {
+                Holder.fightingPoints -= 0;
+                Holder.upgradeAttackReach += 1;
+                button.displayString = getUpgradeBtnText("Atk Reach", Holder.upgradeAttackReach, 3);
+                Holder.saveBookmarks();
+            }
+        } else if (button.id == 21) { // Attack Damage
+            if (Holder.fightingPoints >= 1 && Holder.upgradeAttackDamage < 5) {
+                Holder.fightingPoints -= 0;
+                Holder.upgradeAttackDamage += 1;
+                button.displayString = getUpgradeBtnText("Atk Damage", Holder.upgradeAttackDamage, 5);
+                Holder.saveBookmarks();
+            }
+        }
+        // Survival upgrades
+        else if (button.id == 30) { // Regen Speed
+            if (Holder.survivalPoints >= 1 && Holder.upgradeRegenSpeed < 5) {
+                Holder.survivalPoints -= 1;
+                Holder.upgradeRegenSpeed += 1;
+                button.displayString = getUpgradeBtnText("Regen Speed", Holder.upgradeRegenSpeed, 5);
+                Holder.saveBookmarks();
+            }
+        } else if (button.id == 31) { // Max Health
+            if (Holder.survivalPoints >= 1 && Holder.upgradeMaxHealth < 5) {
+                Holder.survivalPoints -= 1;
+                Holder.upgradeMaxHealth += 1;
+                button.displayString = getUpgradeBtnText("Max Health", Holder.upgradeMaxHealth, 5);
+                Holder.saveBookmarks();
+            }
+        } else if (button.id == 32) { // Max Hunger
+            if (Holder.survivalPoints >= 1 && Holder.upgradeMaxHunger < 3) {
+                Holder.survivalPoints -= 1;
+                Holder.upgradeMaxHunger += 1;
+                button.displayString = getUpgradeBtnText("Max Hunger", Holder.upgradeMaxHunger, 3);
                 Holder.saveBookmarks();
             }
         } else if (button.id == 101) { // Close
@@ -65,7 +118,7 @@ public class GuiAbilitiesTree extends GuiScreen {
         drawCenteredString(this.fontRenderer, "Character Abilities Tree", centerX, centerY - 80, 0xFFFFFF);
 
         int columnY = centerY - 65;
-        int columnHeight = 105;
+        int columnHeight = 125;
 
         // Draw backgrounds for three columns
         drawRectInner(centerX - 152, columnY, centerX - 56, columnY + columnHeight, 0x60000000);
@@ -128,11 +181,41 @@ public class GuiAbilitiesTree extends GuiScreen {
 
         if (id == 10) {
             title = "Fast Miner";
-            desc = "Increases mining speed by 10% per level.";
+            desc = "+10% mining speed per level.";
             cost = "Cost: 1 Mining Point";
             color = 0x55FF55;
+        } else if (id == 11) {
+            title = "Ore Bonus Loot";
+            desc = "+5% chance for extra ore drop per lvl.";
+            cost = "Cost: 1 Mining Point";
+            color = 0x55FF55;
+        } else if (id == 20) {
+            title = "Attack Reach";
+            desc = "+0.5 blocks attack reach per level.";
+            cost = "Cost: 1 Fighting Point";
+            color = 0xFF5555;
+        } else if (id == 21) {
+            title = "Attack Damage";
+            desc = "+1 attack damage per level.";
+            cost = "Cost: 1 Fighting Point";
+            color = 0xFF5555;
+        } else if (id == 30) {
+            title = "Regeneration Speed";
+            desc = "+15% faster health regen per level.";
+            cost = "Cost: 1 Survival Point";
+            color = 0x55FFFF;
+        } else if (id == 31) {
+            title = "Max Health Up";
+            desc = "+1 heart max health per level.";
+            cost = "Cost: 1 Survival Point";
+            color = 0x55FFFF;
+        } else if (id == 32) {
+            title = "Max Hunger Up";
+            desc = "+1 hunger shank max food per level.";
+            cost = "Cost: 1 Survival Point";
+            color = 0x55FFFF;
         } else {
-            return; // No tooltip for Reset/Close
+            return; // No tooltip for Close
         }
 
         int titleW = this.fontRenderer.getStringWidth(title);

@@ -3,6 +3,7 @@ package net.fabricmc.example.mixin;
 import net.minecraft.src.*;
 import net.fabricmc.example.Bookmark;
 import net.fabricmc.example.Holder;
+import net.fabricmc.example.WorldMap;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -78,8 +79,8 @@ public class MinimapMixin {
         // Render bookmarks
         renderBookmarks(centerX, centerY, playerX, playerY, playerZ, radius);
 
-        // Track explored chunk
-        Holder.exploredChunks.add(Holder.getChunkKey((int) playerX, (int) playerZ));
+        // Record explored surface terrain (only above ground, not in caves)
+        WorldMap.updateAroundPlayer(mc.theWorld, playerX, playerY, playerZ);
 
         // Draw player direction cursor (pointy triangle)
         float playerYaw = mc.thePlayer.rotationYaw;
@@ -154,93 +155,13 @@ public class MinimapMixin {
      * Gets the representative color for a block type
      */
     private int getBlockColor(int blockId, int blockY, int playerY) {
-        // Height-based shading
+        if (blockId == 0) {
+            return 0x00000000;
+        }
         int heightDiff = blockY - playerY;
         float shadeFactor = 1.0f - Math.min(Math.abs(heightDiff) / 10.0f, 0.3f);
-
-        int baseColor;
-
-        // Map common block IDs to colors (Minecraft 1.6.4 block IDs)
-        switch (blockId) {
-            case 0:
-                return 0x00000000; // Air (transparent)
-            case 1:
-                baseColor = 0x808080;
-                break; // Stone (gray)
-            case 2:
-                baseColor = 0x7CBD6B;
-                break; // Grass (green)
-            case 3:
-                baseColor = 0x8B7355;
-                break; // Dirt (brown)
-            case 4:
-                baseColor = 0x737373;
-                break; // Cobblestone (dark gray)
-            case 5:
-                baseColor = 0x9C7F4E;
-                break; // Wood planks (tan)
-            case 7:
-                baseColor = 0x4A4A4A;
-                break; // Bedrock (very dark gray)
-            case 8:
-            case 9:
-                baseColor = 0x2E5FCC;
-                break; // Water (blue)
-            case 10:
-            case 11:
-                baseColor = 0xFF6600;
-                break; // Lava (orange)
-            case 12:
-                baseColor = 0xE0D8A8;
-                break; // Sand (yellow-tan)
-            case 13:
-                baseColor = 0x8E8E86;
-                break; // Gravel (light gray)
-            case 17:
-                baseColor = 0x6E5230;
-                break; // Wood (brown)
-            case 18:
-                baseColor = 0x6BA34C;
-                break; // Leaves (dark green)
-            case 24:
-                baseColor = 0xDED29C;
-                break; // Sandstone (light tan)
-            case 31:
-                baseColor = 0x5E8F3C;
-                break; // Tall grass (green)
-            case 37:
-            case 38:
-                baseColor = 0x8FBE3C;
-                break; // Flowers (yellowish green)
-            case 48:
-                baseColor = 0x4B6B4B;
-                break; // Mossy cobblestone (mossy gray)
-            case 60:
-                baseColor = 0x5C4633;
-                break; // Farmland (dark brown)
-            case 78:
-            case 80:
-                baseColor = 0xF0F0F0;
-                break; // Snow (white)
-            case 79:
-                baseColor = 0xA5C6E8;
-                break; // Ice (light blue)
-            case 82:
-                baseColor = 0xA6A6A6;
-                break; // Clay (gray)
-            case 110:
-                baseColor = 0x5E3A29;
-                break; // Mycelium (purple-brown)
-            default:
-                baseColor = 0x888888; // Unknown (medium gray)
-        }
-
-        // Apply height shading
-        int r = (int) (((baseColor >> 16) & 0xFF) * shadeFactor);
-        int g = (int) (((baseColor >> 8) & 0xFF) * shadeFactor);
-        int b = (int) ((baseColor & 0xFF) * shadeFactor);
-
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
+        int baseColor = WorldMap.getBaseBlockColor(blockId);
+        return WorldMap.applyShade(baseColor, shadeFactor);
     }
 
     /**
