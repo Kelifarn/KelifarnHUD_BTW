@@ -48,7 +48,7 @@ public class Holder {
     public static final int MAX_MINING_SPEED = 40;
     public static final int MAX_ORE_BONUS = 30;
     public static final int MAX_ATTACK_REACH = 3;
-    public static final int MAX_ATTACK_DAMAGE = 10;
+    public static final int MAX_ATTACK_DAMAGE = 12;
     public static final int MAX_MOB_LOOT = 10;
     public static final float MOB_LOOT_CHANCE_MIN = 0.05f; // level 1
     public static final float MOB_LOOT_CHANCE_MAX = 0.50f; // max level

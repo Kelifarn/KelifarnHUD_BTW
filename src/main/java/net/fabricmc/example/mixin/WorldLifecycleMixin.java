@@ -24,6 +24,7 @@ public abstract class WorldLifecycleMixin {
     @Inject(method = "loadWorld(Lnet/minecraft/src/WorldClient;Ljava/lang/String;)V", at = @At("HEAD"))
     private void onWorldLoad(WorldClient world, String message, CallbackInfo ci) {
         Minecraft mc = (Minecraft) (Object) this;
+        net.fabricmc.example.AutoFishController.onWorldChange();
         if (world == null) {
             // Leaving the world / going to menu: save what is loaded and forget it,
             // so the next world always loads its own data (or starts clean).

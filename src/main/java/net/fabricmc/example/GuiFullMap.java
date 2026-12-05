@@ -115,6 +115,50 @@ public class GuiFullMap extends GuiScreen {
     }
 
     @Override
+    public void updateScreen() {
+        super.updateScreen();
+        // Keep scanning newly loaded chunks while the map is open (the minimap hook does not run behind a GUI)
+        if (mc.thePlayer != null && mc.theWorld != null) {
+            WorldMap.updateAroundPlayer(mc.theWorld, mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ);
+        }
+        if (texturesBuilt && !WorldMap.changedChunks.isEmpty()) {
+            applyChangedChunks();
+        }
+    }
+
+    private void applyChangedChunks() {
+        java.util.Set<DynamicTexture> touched = new java.util.HashSet<DynamicTexture>();
+        for (Long chunkKey : WorldMap.changedChunks) {
+            int[] chunkPixels = Holder.exploredChunkColors.get(chunkKey);
+            if (chunkPixels == null || chunkPixels.length < 256) {
+                continue;
+            }
+            int chunkX = (int) (chunkKey >> 32);
+            int chunkZ = (int) (chunkKey & 0xFFFFFFFFL);
+            long regionKey = Holder.getChunkKeyFromChunk(chunkX >> 4, chunkZ >> 4);
+            DynamicTexture tex = regionTextures.get(regionKey);
+            if (tex == null) {
+                tex = new DynamicTexture(256, 256);
+                regionTextures.put(regionKey, tex);
+            }
+            int[] texData = tex.getTextureData();
+            int baseX = (chunkX & 15) << 4;
+            int baseZ = (chunkZ & 15) << 4;
+            for (int lz = 0; lz < 16; lz++) {
+                int rowOffset = (baseZ + lz) << 8;
+                int srcOffset = lz << 4;
+                for (int lx = 0; lx < 16; lx++) {
+                    texData[rowOffset | (baseX + lx)] = chunkPixels[srcOffset | lx];
+                }
+            }
+            touched.add(tex);
+        }
+        WorldMap.changedChunks.clear();
+        for (DynamicTexture tex : touched) {
+            tex.updateDynamicTexture();
+        }
+    }
+    @Override
     protected void mouseClicked(int x, int y, int button) {
         ScaledResolution res = new ScaledResolution(mc.gameSettings, mc.displayWidth, mc.displayHeight);
         int worldX = (int) (offsetX + (x - res.getScaledWidth() / 2.0) / mapScale);
@@ -250,6 +294,7 @@ public class GuiFullMap extends GuiScreen {
         for (DynamicTexture tex : regionTextures.values()) {
             tex.updateDynamicTexture();
         }
+        WorldMap.changedChunks.clear();
         texturesBuilt = true;
     }
 

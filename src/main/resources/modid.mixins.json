@@ -4,17 +4,18 @@
   "package": "net.fabricmc.example.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
-    "NetServerHandlerMixin", "ItemInWorldManagerMixin", "EntityLivingLootMixin"
+    "NetServerHandlerMixin", "BlockHarvestLootMixin", "EntityLivingLootMixin", "EntityPlayerMixin"
   ],
   "client": [
     "EntityLivingMixin",
     "EntityLivingBaseMixin",
     "EntityRendererMixin",
     "PlayerControllerMixin",
-    "EntityPlayerMixin",
     "FoodStatsMixin",
     "KelifarnHUD",
     "AutoFishClient",
+    "EntityFishHookAccessor",
+    "GameSettingsMixin",
     "MinimapMixin",
     "WorldLifecycleMixin"
   ],

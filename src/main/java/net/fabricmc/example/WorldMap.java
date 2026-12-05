@@ -2,22 +2,154 @@ package net.fabricmc.example;
 
 import net.minecraft.src.*;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 public class WorldMap {
-    private static final int CHUNK_RADIUS = 4;
-    private static final int MAX_NEW_CHUNKS_PER_FRAME = 4;
-    private static final int REFRESH_INTERVAL_FRAMES = 20;
-    private static int frameCounter = 0;
+    /** Upper bound for the scan radius in chunks (client render distance "Far" = 400 blocks = 25 chunks, +1 margin). */
+    private static final int MAX_CHUNK_RADIUS = 26;
+    private static final int MIN_CHUNK_RADIUS = 2;
+    /** Newly loaded chunks scanned per call (one call per rendered frame). */
+    private static final int MAX_NEW_CHUNKS_PER_FRAME = 3;
+    /** How often (frames) the loaded-chunk area is re-swept for chunks not yet on the map. */
+    private static final int SWEEP_INTERVAL_FRAMES = 10;
+    /** Frames between refreshes of already known chunks (surface edits, late-populated terrain). */
+    private static final int REFRESH_INTERVAL_FRAMES = 10;
+    /** Frames after the first scan of a chunk after which it is scanned again (terrain decoration/structures arrive later). */
+    private static final int[] RECHECK_DELAYS = {100, 400};
+
+    /** Chunks whose pixels changed since the full map last consumed this set. */
+    public static final Set<Long> changedChunks = new LinkedHashSet<Long>();
+
+    private static World lastWorld = null;
+    private static long frame = 0;
+    private static long lastSweepFrame = -1000;
+    private static int lastSweepChunkX = Integer.MIN_VALUE;
+    private static int lastSweepChunkZ = Integer.MIN_VALUE;
+    private static int lastSweepRadius = -1;
+    private static int refreshCounter = 0;
     private static int refreshIndex = 0;
+    private static int nearRefreshIndex = 0;
+    private static boolean nearTurn = true;
+    private static final List<int[]> pending = new ArrayList<int[]>();   // {dist2, cx, cz}, nearest first
+    private static int pendingPos = 0;
+    private static final List<int[]> loadedNearby = new ArrayList<int[]>(); // all loaded chunks within radius, nearest first
+    private static final List<long[]> rechecks = new ArrayList<long[]>();  // {dueFrame, key, attempt}
+
+    /**
+     * Number of chunks (radius) around the player that can be visible with the current client render distance.
+     * Chunks the server did not send are skipped anyway (they are not loaded on the client).
+     */
+    public static int getScanRadiusChunks() {
+        int rd = 1;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.gameSettings != null) {
+            rd = MathHelper.clamp_int(mc.gameSettings.renderDistance, 0, 3);
+        }
+        int blocks = Math.min(64 << (3 - rd), 400);
+        return MathHelper.clamp_int(blocks / 16 + 1, MIN_CHUNK_RADIUS, MAX_CHUNK_RADIUS);
+    }
+
+    private static void resetState() {
+        pending.clear();
+        pendingPos = 0;
+        loadedNearby.clear();
+        rechecks.clear();
+        changedChunks.clear();
+        lastSweepFrame = -1000;
+        lastSweepChunkX = Integer.MIN_VALUE;
+        lastSweepChunkZ = Integer.MIN_VALUE;
+        lastSweepRadius = -1;
+        refreshIndex = 0;
+        nearRefreshIndex = 0;
+        refreshCounter = 0;
+    }
+
+    private static boolean isChunkLoaded(World world, int cx, int cz) {
+        IChunkProvider provider = world.getChunkProvider();
+        return provider != null && provider.chunkExists(cx, cz);
+    }
+
+    /**
+     * Collects every chunk the client currently has loaded within the render-distance radius:
+     * the not-yet-mapped ones go to the pending queue, all of them go to the refresh list (nearest first).
+     */
+    private static void sweep(World world, int playerChunkX, int playerChunkZ, int radius) {
+        pending.clear();
+        pendingPos = 0;
+        loadedNearby.clear();
+        int r2 = radius * radius;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int d2 = dx * dx + dz * dz;
+                if (d2 > r2) {
+                    continue;
+                }
+                int cx = playerChunkX + dx;
+                int cz = playerChunkZ + dz;
+                if (!isChunkLoaded(world, cx, cz)) {
+                    continue;
+                }
+                int[] entry = new int[] { d2, cx, cz };
+                loadedNearby.add(entry);
+                if (!Holder.exploredChunkColors.containsKey(Holder.getChunkKeyFromChunk(cx, cz))) {
+                    pending.add(entry);
+                }
+            }
+        }
+        Comparator<int[]> byDistance = new Comparator<int[]>() {
+            @Override
+            public int compare(int[] a, int[] b) {
+                return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0);
+            }
+        };
+        Collections.sort(pending, byDistance);
+        Collections.sort(loadedNearby, byDistance);
+        lastSweepFrame = frame;
+        lastSweepChunkX = playerChunkX;
+        lastSweepChunkZ = playerChunkZ;
+        lastSweepRadius = radius;
+        if (refreshIndex >= loadedNearby.size()) {
+            refreshIndex = 0;
+        }
+    }
+
+    /** Scans a chunk and stores it if it is new or changed. Returns true if the stored map changed. */
+    private static boolean scanAndStore(World world, int cx, int cz) {
+        int[] pixels = scanChunkSurface(world, cx, cz);
+        if (pixels == null) {
+            return false;
+        }
+        long key = Holder.getChunkKeyFromChunk(cx, cz);
+        int[] existing = Holder.exploredChunkColors.get(key);
+        if (existing != null && Arrays.equals(existing, pixels)) {
+            return false;
+        }
+        Holder.exploredChunks.add(key);
+        Holder.exploredChunkColors.put(key, pixels);
+        Holder.mapDirty = true;
+        changedChunks.add(key);
+        return true;
+    }
 
     /**
      * Updates the saved surface map around the player if the player is in a sky-lit dimension
      * and currently above ground (not inside a cave).
+     * The scanned area is derived from the client render distance and covers every chunk the client has loaded;
+     * work is spread over frames (nearest chunks first) and known chunks are re-scanned over time.
      */
     public static void updateAroundPlayer(World world, double playerX, double playerY, double playerZ) {
         if (world == null || world.provider == null || world.provider.hasNoSky) {
             return;
+        }
+        if (world != lastWorld) {
+            lastWorld = world;
+            resetState();
         }
 
         int px = MathHelper.floor_double(playerX);
@@ -28,61 +160,78 @@ public class WorldMap {
             return;
         }
 
+        frame++;
         int playerChunkX = px >> 4;
         int playerChunkZ = pz >> 4;
+        int radius = getScanRadiusChunks();
+
+        if (frame - lastSweepFrame >= SWEEP_INTERVAL_FRAMES || playerChunkX != lastSweepChunkX
+                || playerChunkZ != lastSweepChunkZ || radius != lastSweepRadius) {
+            sweep(world, playerChunkX, playerChunkZ, radius);
+        }
+
+        // 1) Scan chunks that are loaded on the client but not on the map yet, nearest first
         int scannedNew = 0;
-
-        // Scan unrecorded chunks near the player, prioritizing closer rings first
-        for (int r = 0; r <= CHUNK_RADIUS && scannedNew < MAX_NEW_CHUNKS_PER_FRAME; r++) {
-            for (int dx = -r; dx <= r && scannedNew < MAX_NEW_CHUNKS_PER_FRAME; dx++) {
-                for (int dz = -r; dz <= r && scannedNew < MAX_NEW_CHUNKS_PER_FRAME; dz++) {
-                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
-                        continue;
-                    }
-                    if (dx * dx + dz * dz > CHUNK_RADIUS * CHUNK_RADIUS) {
-                        continue;
-                    }
-
-                    int cx = playerChunkX + dx;
-                    int cz = playerChunkZ + dz;
-                    long key = Holder.getChunkKeyFromChunk(cx, cz);
-
-                    if (!Holder.exploredChunkColors.containsKey(key)) {
-                        int[] pixels = scanChunkSurface(world, cx, cz);
-                        if (pixels != null) {
-                            Holder.exploredChunks.add(key);
-                            Holder.exploredChunkColors.put(key, pixels);
-                            Holder.mapDirty = true;
-                            scannedNew++;
-                        }
-                    }
-                }
+        while (pendingPos < pending.size() && scannedNew < MAX_NEW_CHUNKS_PER_FRAME) {
+            int[] entry = pending.get(pendingPos++);
+            long key = Holder.getChunkKeyFromChunk(entry[1], entry[2]);
+            if (Holder.exploredChunkColors.containsKey(key)) {
+                continue;
+            }
+            if (scanAndStore(world, entry[1], entry[2])) {
+                scannedNew++;
+                // Terrain decoration / structures can arrive after the first chunk packet: look again later
+                rechecks.add(new long[] { frame + RECHECK_DELAYS[0], key, 0 });
             }
         }
+        if (scannedNew > 0) {
+            return;
+        }
 
-        // Periodically refresh one nearby chunk in the immediate 3x3 area so surface edits appear
-        frameCounter++;
-        if (scannedNew == 0 && frameCounter >= REFRESH_INTERVAL_FRAMES) {
-            frameCounter = 0;
-            int idx = refreshIndex % 9;
-            refreshIndex++;
-            int dx = (idx % 3) - 1;
-            int dz = (idx / 3) - 1;
-            int cx = playerChunkX + dx;
-            int cz = playerChunkZ + dz;
-            long key = Holder.getChunkKeyFromChunk(cx, cz);
-            int[] pixels = scanChunkSurface(world, cx, cz);
-            if (pixels != null) {
-                int[] existing = Holder.exploredChunkColors.get(key);
-                if (existing == null || !Arrays.equals(existing, pixels)) {
-                    Holder.exploredChunks.add(key);
-                    Holder.exploredChunkColors.put(key, pixels);
-                    Holder.mapDirty = true;
-                }
+        // 2) Re-scan chunks that were first scanned a while ago (one per frame)
+        for (int i = 0; i < rechecks.size(); i++) {
+            long[] rc = rechecks.get(i);
+            if (rc[0] > frame) {
+                continue;
+            }
+            rechecks.remove(i);
+            int cx = (int) (rc[1] >> 32);
+            int cz = (int) (rc[1] & 0xFFFFFFFFL);
+            if (isChunkLoaded(world, cx, cz)) {
+                scanAndStore(world, cx, cz);
+            }
+            int attempt = (int) rc[2] + 1;
+            if (attempt < RECHECK_DELAYS.length) {
+                rechecks.add(new long[] { frame + RECHECK_DELAYS[attempt], rc[1], attempt });
+            }
+            return;
+        }
+
+        // 3) Slowly refresh known chunks: the 3x3 around the player and then the whole loaded area, so edits show up
+        refreshCounter++;
+        if (refreshCounter < REFRESH_INTERVAL_FRAMES) {
+            return;
+        }
+        refreshCounter = 0;
+        if (nearTurn || loadedNearby.isEmpty()) {
+            int idx = nearRefreshIndex % 9;
+            nearRefreshIndex++;
+            int cx = playerChunkX + (idx % 3) - 1;
+            int cz = playerChunkZ + (idx / 3) - 1;
+            if (isChunkLoaded(world, cx, cz)) {
+                scanAndStore(world, cx, cz);
+            }
+        } else {
+            if (refreshIndex >= loadedNearby.size()) {
+                refreshIndex = 0;
+            }
+            int[] entry = loadedNearby.get(refreshIndex++);
+            if (isChunkLoaded(world, entry[1], entry[2])) {
+                scanAndStore(world, entry[1], entry[2]);
             }
         }
+        nearTurn = !nearTurn;
     }
-
     /**
      * Checks whether the player is above ground rather than inside a cave.
      */

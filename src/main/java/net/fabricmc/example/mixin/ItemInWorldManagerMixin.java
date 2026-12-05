@@ -1,5 +1,11 @@
 package net.fabricmc.example.mixin;
 
+/**
+ * UNUSED: ore bonus was moved to BlockHarvestLootMixin so ItemInWorldManager.survivalTryHarvestBlock
+ * (including BTW convertBlock, e.g. hemp seeds from hoed grass) is no longer injected into.
+ * This class is kept for reference and is not listed in modid.mixins.json.
+ */
+
 import net.fabricmc.example.Holder;
 import net.minecraft.src.Block;
 import net.minecraft.src.ItemInWorldManager;

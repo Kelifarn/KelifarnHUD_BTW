@@ -157,12 +157,11 @@ public class KelifarnHUD {
 		mc.fontRenderer.drawStringWithShadow(getWorldTimeString(this.mc.theWorld.getWorldTime()), 20, 0, 0xFFFFFF);
 
 
-		// AutoFish status (top-right)
-		String afStatus = "AutoFish: " + (Holder.autoFishEnabled ? "ON" : "OFF");
-		int afColor = Holder.autoFishEnabled ? 0xFF00FF00 : 0xFFFF0000;  // Green/Red
-		int afX = 20;
-		int afY = 10;  // Stack below time
-		mc.fontRenderer.drawStringWithShadow(afStatus, afX, afY, afColor);
+		// AutoFish status: only the plain ON line, and only while enabled
+		if (Holder.autoFishEnabled) {
+			mc.fontRenderer.drawStringWithShadow("AutoFish: ON", 20, 10, 0xFF00FF00);
+		}
+
 	}
 	private static String getWorldTimeString(long worldTime) {
 		long totalDays = worldTime / 24000L;
